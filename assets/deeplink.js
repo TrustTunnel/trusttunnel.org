@@ -4,6 +4,9 @@
  * Implements DEEP_LINK.md format version 2:
  *   tt://?<base64url(TLV fields)>
  *
+ * The encoder emits version 1 when all four static connection fields are
+ * present, and version 2 only when subscription_url replaces any of them.
+ *
  * The module has no DOM dependencies. It works in a browser as
  * window.TrustTunnelDeepLink and in Node.js through module.exports.
  */
@@ -17,7 +20,11 @@
 })(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
+    // Maximum deep-link format version this codec can decode.
     var SUPPORTED_VERSION = 2;
+    // Version emitted when the payload carries every static connection field,
+    // so parsers predating format version 2 can still import it.
+    var STATIC_FIELDS_VERSION = 1;
 
     var PROTOCOL_HTTP2 = 1;
     var PROTOCOL_HTTP3 = 2;
@@ -391,6 +398,7 @@
         var password = config.password || '';
         var addresses = config.addresses || [];
 
+        var hasStaticFields = Boolean(hostname && addresses.length > 0 && username && password);
         if (!subscriptionUrl) {
             if (!hostname) throw new Error('Missing required field: hostname');
             if (addresses.length === 0) throw new Error('Missing required field: addresses');
@@ -419,8 +427,12 @@
         var dnsUpstreams = config.dns_upstreams || [];
         var chunks = [];
 
+        // Version 2 is needed only when static connection fields are omitted
+        // in favor of subscription_url (deeplink/src/types.rs min_version).
+        var version = hasStaticFields ? STATIC_FIELDS_VERSION : SUPPORTED_VERSION;
+
         // Field order matches deeplink/src/encode.rs.
-        chunks.push(writeTLV(0x00, new Uint8Array([SUPPORTED_VERSION])));
+        chunks.push(writeTLV(0x00, new Uint8Array([version])));
         if (hostname) chunks.push(writeTLVString(0x01, hostname));
         if (username) chunks.push(writeTLVString(0x05, username));
         if (password) chunks.push(writeTLVString(0x06, password));
